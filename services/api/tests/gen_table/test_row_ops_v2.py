@@ -52,8 +52,6 @@ from owl.utils.test import (
     ELLM_DESCRIBE_DEPLOYMENT,
     GPT_6_LUNA_CONFIG,
     GPT_6_LUNA_DEPLOYMENT,
-    GPT_41_MINI_CONFIG,
-    GPT_41_MINI_DEPLOYMENT,
     STREAM_PARAMS,
     TABLE_TYPES,
     TEXT_EMBEDDING_3_SMALL_CONFIG,
@@ -106,7 +104,6 @@ class ServingContext:
     audio_uri: str
     document_uri: str
     gpt_llm_model_id: str
-    gpt_llm_reasoning_config_id: str
     desc_llm_model_id: str
     lorem_llm_model_id: str
     short_llm_model_id: str
@@ -132,8 +129,7 @@ def setup():
     ):
         assert superorg.id == "0"
         admin_client = JamAI(user_id=superuser.id, token=ENV_CONFIG.service_key_plain)
-        gpt_llm_config = admin_client.models.create_model_config(GPT_41_MINI_CONFIG)
-        gpt_llm_reasoning_config = admin_client.models.create_model_config(GPT_6_LUNA_CONFIG)
+        gpt_llm_config = admin_client.models.create_model_config(GPT_6_LUNA_CONFIG)
         desc_llm_config = admin_client.models.create_model_config(ELLM_DESCRIBE_CONFIG)
         lorem_llm_config = admin_client.models.create_model_config(
             ModelConfigCreate(
@@ -192,7 +188,6 @@ def setup():
         embed_config = admin_client.models.create_model_config(TEXT_EMBEDDING_3_SMALL_CONFIG)
         rerank_config = admin_client.models.create_model_config(RERANK_ENGLISH_v3_SMALL_CONFIG)
 
-        admin_client.models.create_deployment(GPT_41_MINI_DEPLOYMENT)
         admin_client.models.create_deployment(GPT_6_LUNA_DEPLOYMENT)
         admin_client.models.create_deployment(ELLM_DESCRIBE_DEPLOYMENT)
         admin_client.models.create_deployment(
@@ -247,7 +242,6 @@ def setup():
             audio_uri=audio_uri,
             document_uri=document_uri,
             gpt_llm_model_id=gpt_llm_config.id,
-            gpt_llm_reasoning_config_id=gpt_llm_reasoning_config.id,
             desc_llm_model_id=desc_llm_config.id,
             lorem_llm_model_id=lorem_llm_config.id,
             short_llm_model_id=short_llm_config.id,
@@ -527,7 +521,7 @@ def test_reasoning_model_and_agentic_tools(
     stream: bool,
 ):
     """
-    Tests reasoning and non-reasoning models, with and without web search tool.
+    Checks Luna with reasoning enabled or disabled, with and without web search.
 
     Args:
         setup (ServingContext): Setup.
@@ -541,7 +535,7 @@ def test_reasoning_model_and_agentic_tools(
             id="Reasoning Model",
             dtype="str",
             gen_config=LLMGenConfig(
-                model=setup.gpt_llm_reasoning_config_id,
+                model=setup.gpt_llm_model_id,
                 prompt="${Question}",
                 reasoning_effort="medium",
                 max_tokens=4096,
@@ -551,7 +545,7 @@ def test_reasoning_model_and_agentic_tools(
             id="Reasoning Model with Agent Mode",
             dtype="str",
             gen_config=LLMGenConfig(
-                model=setup.gpt_llm_reasoning_config_id,
+                model=setup.gpt_llm_model_id,
                 prompt="${Question}",
                 tools=[WebSearchTool()],
                 reasoning_effort="medium",
@@ -581,32 +575,15 @@ def test_reasoning_model_and_agentic_tools(
         response = add_table_rows(client, table_type, table.id, data, stream=stream)
         assert len(response.rows) == len(data)
         for row in response.rows:
+            for col in cols[1:]:
+                answer = row.columns[col.id].content
+                assert answer and not answer.startswith("[ERROR] "), answer
+
             reasoning = row.columns["Reasoning Model"].reasoning_content
-            assert "Searched the web for " not in reasoning
-            assert len(reasoning) > 0
-            answer = row.columns["Reasoning Model"].content.lower()
-            assert len(answer) > 0
-            assert "ERROR" not in answer
-
-            reasoning = row.columns["Reasoning Model with Agent Mode"].reasoning_content
-            assert "Searched the web for " in reasoning
-            reasoning = reasoning.lower()
-            assert len(reasoning) > 0
-            answer = row.columns["Reasoning Model with Agent Mode"].content.lower()
-            assert len(answer) > 0
-            assert "ERROR" not in answer
-
-            reasoning = row.columns["Chat Model"].reasoning_content
-            assert reasoning is None or reasoning == ""
-            answer = row.columns["Chat Model"].content.lower()
-            assert len(answer) > 0
-            assert "ERROR" not in answer
-
-            reasoning = row.columns["Chat Model with Agent Mode"].reasoning_content
-            assert "Searched the web for " in reasoning
-            answer = row.columns["Chat Model with Agent Mode"].content.lower()
-            assert len(answer) > 0
-            assert "ERROR" not in answer
+            assert reasoning and "Searched the web for " not in reasoning
+            assert not row.columns["Chat Model"].reasoning_content
+            for name in ("Reasoning Model with Agent Mode", "Chat Model with Agent Mode"):
+                assert "Searched the web for " in row.columns[name].reasoning_content
         # List rows
         _rows = list_table_rows(client, table_type, table.id)
         assert len(_rows.items) == 1
@@ -717,7 +694,7 @@ def test_rag(
             model=setup.gpt_llm_model_id,
             system_prompt=system_prompt,
             prompt="${image}\n\nquestion: ${question}" if table_type == TableType.CHAT else "",
-            max_tokens=50,
+            max_tokens=128,
             temperature=0.001,
             top_p=0.001,
         )
@@ -896,7 +873,14 @@ def test_rag(
             # RAG
             data = [
                 # Latte
-                dict(question="What is the name of the animal?", image=image_uri, User="lala"),
+                dict(
+                    question=(
+                        "Match the animal in the image to the Species field in the documents. "
+                        "What name is recorded for that species?"
+                    ),
+                    image=image_uri,
+                    User="lala",
+                ),
                 # Unsure (single), Latte (multi)
                 dict(question="What is its name again?", User="lala"),
             ]
@@ -1927,7 +1911,7 @@ def test_public_web_image(setup: ServingContext):
                 model=setup.gpt_llm_model_id,
                 system_prompt="",
                 prompt="${image} What is the text in the image?",
-                max_tokens=20,
+                max_tokens=64,
             ),
         ),
     ]
@@ -2466,7 +2450,7 @@ def test_multiturn_regen(
                 model=setup.gpt_llm_model_id,
                 system_prompt="",
                 prompt="${User}",
-                max_tokens=20,
+                max_tokens=64,
                 multi_turn=True,
             ),
         ),

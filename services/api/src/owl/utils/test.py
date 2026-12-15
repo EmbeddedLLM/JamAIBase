@@ -359,18 +359,6 @@ CLAUDE_HAIKU_CONFIG = ModelConfigCreate(
     context_length=128000,
     languages=["en"],
 )
-GPT_41_MINI_CONFIG = ModelConfigCreate(
-    id="openai/gpt-4.1-mini",
-    name="OpenAI GPT-4.1 mini",
-    type=ModelType.LLM,
-    capabilities=[
-        ModelCapability.CHAT,
-        ModelCapability.IMAGE,
-        ModelCapability.TOOL,
-    ],
-    context_length=1047576,
-    languages=["en"],
-)
 GPT_41_NANO_CONFIG = ModelConfigCreate(
     id="openai/gpt-4.1-nano",
     name="OpenAI GPT-4.1 nano",
@@ -484,13 +472,6 @@ CLAUDE_HAIKU_DEPLOYMENT = DeploymentCreate(
     name=f"{CLAUDE_HAIKU_CONFIG.name} Deployment",
     provider=CloudProvider.ANTHROPIC,
     routing_id=CLAUDE_HAIKU_CONFIG.id,
-    api_base="",
-)
-GPT_41_MINI_DEPLOYMENT = DeploymentCreate(
-    model_id=GPT_41_MINI_CONFIG.id,
-    name=f"{GPT_41_MINI_CONFIG.name} Deployment",
-    provider=CloudProvider.OPENAI,
-    routing_id=GPT_41_MINI_CONFIG.id,
     api_base="",
 )
 GPT_41_NANO_DEPLOYMENT = DeploymentCreate(

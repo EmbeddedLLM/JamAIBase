@@ -53,8 +53,8 @@ from owl.utils.test import (
     ELLM_DESCRIBE_DEPLOYMENT,
     ELLM_EMBEDDING_CONFIG,
     ELLM_EMBEDDING_DEPLOYMENT,
-    GPT_41_MINI_CONFIG,
-    GPT_41_MINI_DEPLOYMENT,
+    GPT_6_LUNA_CONFIG,
+    GPT_6_LUNA_DEPLOYMENT,
     STREAM_PARAMS,
     TEXT_EMBEDDING_3_SMALL_CONFIG,
     TEXT_EMBEDDING_3_SMALL_DEPLOYMENT,
@@ -103,7 +103,7 @@ def setup():
             with (
                 # --- Chat Models ---
                 create_model_config(ELLM_DESCRIBE_CONFIG) as ellm_chat_model,
-                create_model_config(GPT_41_MINI_CONFIG) as chat_model,
+                create_model_config(GPT_6_LUNA_CONFIG) as chat_model,
                 # --- Embedding Models ---
                 create_model_config(ELLM_EMBEDDING_CONFIG) as ellm_embed_model,
                 create_model_config(TEXT_EMBEDDING_3_SMALL_CONFIG) as embed_model,
@@ -133,7 +133,7 @@ def setup():
                 ) as ellm_image_gen_model,
                 # --- Deployments ---
                 create_deployment(ELLM_DESCRIBE_DEPLOYMENT),
-                create_deployment(GPT_41_MINI_DEPLOYMENT),
+                create_deployment(GPT_6_LUNA_DEPLOYMENT),
                 create_deployment(ELLM_EMBEDDING_DEPLOYMENT),
                 create_deployment(TEXT_EMBEDDING_3_SMALL_DEPLOYMENT),
                 create_deployment(
@@ -224,7 +224,7 @@ def test_create_llm_events(setup: BillingContext, is_ellm: bool, stream: bool):
     request = ChatRequest(
         model=setup.ellm_chat_model_id if is_ellm else setup.chat_model_id,
         messages=[ChatEntry.user(content="Tell me a very short joke.")],
-        max_tokens=10,
+        max_tokens=64,
         stream=stream,
     )
 
@@ -320,6 +320,7 @@ def _check_quotas(org: OrganizationRead, new_org: OrganizationRead):
 @pytest.mark.cloud
 @pytest.mark.timeout(180)
 def test_gen_table_billing(setup: BillingContext):
+    """Checks file, retrieval and generation charges for both model providers."""
     client = JamAI(user_id=setup.user.id, project_id=setup.project.id)
     org = client.organizations.get_organization(setup.org.id)
     with (
@@ -335,7 +336,7 @@ def test_gen_table_billing(setup: BillingContext):
         gen_config_kwargs = dict(
             system_prompt=system_prompt,
             prompt="",
-            max_tokens=20,
+            max_tokens=128,
             temperature=0.001,
             top_p=0.001,
         )

@@ -53,8 +53,6 @@ from owl.utils.test import (
     ELLM_EMBEDDING_DEPLOYMENT,
     GPT_6_LUNA_CONFIG,
     GPT_6_LUNA_DEPLOYMENT,
-    GPT_41_MINI_CONFIG,
-    GPT_41_MINI_DEPLOYMENT,
     STREAM_PARAMS,
     TEXT_EMBEDDING_3_SMALL_CONFIG,
     RERANK_ENGLISH_v3_SMALL_CONFIG,
@@ -231,7 +229,7 @@ def setup():
         client.projects.join_project(user_id=user.id, project_id=p1.id, role=Role.ADMIN)
         # Create models
         with (
-            create_model_config(GPT_41_MINI_CONFIG) as llm_config,
+            create_model_config(GPT_6_LUNA_CONFIG) as llm_config,
             create_model_config(
                 dict(
                     # Max context length = 5
@@ -249,7 +247,7 @@ def setup():
         ):
             # Create deployments
             with (
-                create_deployment(GPT_41_MINI_DEPLOYMENT) as chat_deployment,
+                create_deployment(GPT_6_LUNA_DEPLOYMENT) as chat_deployment,
                 create_deployment(
                     DeploymentCreate(
                         model_id=short_llm_config.id,
@@ -286,7 +284,7 @@ def setup():
                         model=llm_config.id,
                         # Test malformed input
                         messages=[ChatEntry.system(content=""), ChatEntry.user(content="Hi")],
-                        max_tokens=3,
+                        max_tokens=64,
                         stream=False,
                     ),
                     # TODO: Test image and audio input
@@ -300,7 +298,7 @@ def setup():
                                 ]
                             )
                         ],
-                        max_tokens=3,
+                        max_tokens=64,
                         stream=False,
                     ),
                     chat_request_short=ChatRequest(
@@ -333,6 +331,7 @@ def test_model_prices(setup: ServingContext):
 
 
 def test_model_info(setup: ServingContext):
+    """Checks that model lookup returns the configured capabilities and supports filtering."""
     client = JamAI(user_id=setup.user_id, project_id=setup.project_ids[0])
     chat_model_id = setup.chat_model_id
 
@@ -352,7 +351,7 @@ def test_model_info(setup: ServingContext):
     response = client.model_info(model=chat_model_id)
     assert len(response.data) == 1
     assert response.data[0].id == chat_model_id
-    assert response.data[0].capabilities == ["chat", "image", "tool"]
+    assert response.data[0].capabilities == GPT_6_LUNA_CONFIG.capabilities
 
     response = client.model_info(capabilities=["chat"])
     assert len(response.data) > 1
@@ -616,13 +615,10 @@ def _test_chat_completion_no_stream(
 
 
 def test_chat_completion_auto_model(setup: ServingContext):
-    setup = deepcopy(setup)
-    setup.chat_request = ChatRequest(
-        **setup.chat_request.model_dump(
-            exclude={"model"}, exclude_unset=True, exclude_defaults=True
-        )
-    )
-    _test_chat_completion_no_stream(setup, setup.chat_request)
+    """Checks that automatic selection prefers the local model with a five-token context."""
+    request = ChatRequest(messages=[ChatEntry.user(content="Hi")], max_tokens=3)
+    response = _test_chat_completion_no_stream(setup, request)
+    assert response.model == setup.short_chat_model_id
 
 
 @pytest.mark.parametrize("stream", **STREAM_PARAMS)
@@ -858,10 +854,6 @@ def _test_chat_reasoning_cloud(
 ):
     model_id = setup.chat_model_id
     super_client = JamAI(user_id=setup.superuser_id)
-    super_client.models.update_deployment(
-        setup.chat_deployment_id,
-        dict(provider=provider, routing_id=routing_id),
-    )
     client = JamAI(user_id=setup.user_id, project_id=setup.project_ids[0])
     chat_request = ChatRequest(
         model=model_id,
@@ -873,7 +865,18 @@ def _test_chat_reasoning_cloud(
         top_p=0.6,
     )
 
-    response = _test_chat_completion(client, chat_request, stream, timeout)
+    super_client.models.update_deployment(
+        setup.chat_deployment_id,
+        dict(provider=provider, routing_id=routing_id),
+    )
+    try:
+        response = _test_chat_completion(client, chat_request, stream, timeout)
+    finally:
+        # Other tests share this deployment and must still reach Luna after a provider test.
+        super_client.models.update_deployment(
+            setup.chat_deployment_id,
+            GPT_6_LUNA_DEPLOYMENT.model_dump(include={"provider", "routing_id"}),
+        )
     assert response.model == model_id
     return response
 
@@ -883,29 +886,25 @@ def _test_chat_reasoning_cloud(
 def test_chat_reasoning_openai(setup: ServingContext, stream: bool):
     """Checks disabled reasoning and a positive thinking budget on a reasoning deployment."""
     client = JamAI(user_id=setup.user_id, project_id=setup.project_ids[0])
-    with (
-        create_model_config(GPT_6_LUNA_CONFIG) as model,
-        create_deployment(GPT_6_LUNA_DEPLOYMENT),
-    ):
-        request = ChatRequest(
-            model=model.id,
-            messages=[ChatEntry.user(content="What are the last three digits of 7^12345?")],
-            max_tokens=2000,
-            temperature=0,
-            top_p=0.6,
-        )
-        for effort in (None, "disable"):
-            response = _test_chat_completion(
-                client, request.model_copy(update={"reasoning_effort": effort}), stream
-            )
-            assert response.model == model.id
-            assert response.reasoning_tokens == 0
-
+    request = ChatRequest(
+        model=setup.chat_model_id,
+        messages=[ChatEntry.user(content="What are the last three digits of 7^12345?")],
+        max_tokens=2000,
+        temperature=0,
+        top_p=0.6,
+    )
+    for effort in (None, "disable"):
         response = _test_chat_completion(
-            client, request.model_copy(update={"thinking_budget": 1100}), stream
+            client, request.model_copy(update={"reasoning_effort": effort}), stream
         )
-        assert response.model == model.id
-        assert response.reasoning_tokens > 0
+        assert response.model == setup.chat_model_id
+        assert response.reasoning_tokens == 0
+
+    response = _test_chat_completion(
+        client, request.model_copy(update={"thinking_budget": 1100}), stream
+    )
+    assert response.model == setup.chat_model_id
+    assert response.reasoning_tokens > 0
 
 
 @flaky(max_runs=3, min_passes=1)
