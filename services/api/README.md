@@ -25,8 +25,8 @@ In order for Ruff settings to apply correctly, you must open the repo folder dir
       ```bash
       micromamba create -n jamai312 python=3.12 -y
       micromamba activate jamai312
+      python -m pip install -e ./clients/python -e ./services/api
       cd services/api
-      python -m pip install -e .
       ```
 
    2. Uncomment the "Service connection" section of `.env.example` and copy them into your `.env` file.
@@ -53,6 +53,12 @@ In order for Ruff settings to apply correctly, you must open the repo folder dir
 > - You can rebuild the `owl` image by appending `--build --force-recreate owl`
 
 <!-- prettier-ignore-end -->
+
+## Runtime image dependencies
+
+Build OWL with the SDK from the same checkout. Installing OWL separately requires the published `jamaibase>=1.1.0` SDK. The image build checks that Python cannot import `orjson`.
+
+Docling, the optional Infinity server, and the Python code executor run in separate images. Their packages are independent of OWL. Before rollout, inventory the image digests selected by Compose and Kubernetes, and replace any image that still includes the affected serializer. The inspected `docling-serve-cu128:v1.5.0-20251128` image (`sha256:2f49c1a0a79b4ac70ca18845ae45b2e6d441b0c6e2300af75ad11ecf843e58d3`) included Gradio 5.44.1 and orjson 3.11.3. Infinity 0.0.66 and 0.0.70 enable the server dependency through the `all` extra. The inspected code executor image (`sha256:4da92c972ac1b721fff213da65cfb8fde9278c4abdadee90b6ec0e150e5cf2fe`) packaged the orjson 3.10.16 Pyodide wheel. Check its preload and worker package lists as well.
 
 ## Backend Dev Tips
 

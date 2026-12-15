@@ -7,7 +7,7 @@ from urllib.parse import quote
 
 from fastapi import FastAPI
 from fastapi.openapi.utils import get_openapi
-from fastapi.responses import ORJSONResponse
+from fastapi.responses import JSONResponse
 from loguru import logger
 from pydantic import BaseModel, ValidationError, create_model
 
@@ -450,20 +450,20 @@ class MCPServer:
         body: dict[str, Any] | list[dict[str, Any]],
         *,
         headers: dict[str, Any] | None = None,
-    ) -> ORJSONResponse:
+    ) -> JSONResponse:
         logger.debug("MCP request: {body}", body=body)
         if isinstance(body, list):
             response = [
                 await self._handle_request(user=user, body=req, headers=headers) for req in body
             ]
             if any(r is None for r in response):
-                return ORJSONResponse(
+                return JSONResponse(
                     status_code=202,
                     content={},
                     media_type="application/json",
                 )
             else:
-                return ORJSONResponse(
+                return JSONResponse(
                     status_code=200,
                     content=[
                         r.model_dump(mode="json", by_alias=True, exclude_none=True)
@@ -474,9 +474,9 @@ class MCPServer:
         else:
             response = await self._handle_request(user=user, body=body, headers=headers)
             if response is None:
-                return ORJSONResponse(status_code=202, content={})
+                return JSONResponse(status_code=202, content={})
             else:
-                return ORJSONResponse(
+                return JSONResponse(
                     status_code=200,
                     content=response.model_dump(mode="json", by_alias=True, exclude_none=True),
                     media_type="application/json",

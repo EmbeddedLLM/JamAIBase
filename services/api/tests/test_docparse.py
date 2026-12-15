@@ -1,11 +1,14 @@
 import hashlib
 import json
 import os
+from contextlib import nullcontext
 from os.path import basename, dirname, join, realpath
 
 import pytest
 
-from owl.docparse import DoclingLoader
+from owl.configs import CACHE, ENV_CONFIG
+from owl.docparse import DoclingLoader, GeneralDocLoader
+from owl.utils.exceptions import BadInputError
 from owl.utils.test import get_file_map
 
 TEST_FILE_DIR = join(dirname(realpath(__file__)), "files")
@@ -82,3 +85,25 @@ async def test_convert_pdf_document_to_markdown(doc_path: str):
         f"API 'document' part:\n{json.dumps(api_document_content, sort_keys=True, indent=2, ensure_ascii=False)}\n"
         f"Expected 'document' part (from {basename(gt_file_path)}):\n{json.dumps(expected_document_content, sort_keys=True, indent=2, ensure_ascii=False)}"
     )
+
+
+@pytest.mark.parametrize("extension", ["json", "jsonl"])
+async def test_json_document_chunks(extension, monkeypatch):
+    """Ensures uploaded JSON records retain readable Unicode and reject invalid values."""
+    monkeypatch.setattr(ENV_CONFIG, "document_loader_cache_ttl_sec", 0)
+    monkeypatch.setattr(CACHE, "alock", lambda *args, **kwargs: nullcontext())
+    loader = GeneralDocLoader()
+    name = f"upload.{extension}"
+    records = ['{"name":"雨"}']
+    if extension == "jsonl":
+        records.append('{"name":"sun"}')
+    chunks = await loader.load_document_chunks(name, "\n".join(records).encode())
+    assert [chunk.text for chunk in chunks] == [
+        json.dumps(json.loads(row), ensure_ascii=False, indent=2) for row in records
+    ]
+    for invalid in (b'{"name":NaN}', rb'{"name":"\ud800"}', b'{"amounts":[1e400]}'):
+        with pytest.raises(BadInputError):
+            await loader.load_document_chunks(name, invalid)
+        if extension == "json":
+            with pytest.raises(BadInputError):
+                await loader.load_document(name, invalid)

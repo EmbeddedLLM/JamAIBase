@@ -10,7 +10,7 @@ from typing import Any
 import httpx
 import numpy as np
 from fastapi import FastAPI, Request
-from fastapi.responses import ORJSONResponse, StreamingResponse
+from fastapi.responses import JSONResponse, StreamingResponse
 from loguru import logger
 from PIL import Image
 from pydantic import BaseModel, Field
@@ -260,7 +260,7 @@ async def chat_completion(body: ChatCompletionRequest):
 
     # Test context length error handling
     if num_input_tokens > model_spec.max_context_length:
-        return ORJSONResponse(
+        return JSONResponse(
             status_code=400,
             content={
                 "error": {
@@ -276,7 +276,7 @@ async def chat_completion(body: ChatCompletionRequest):
             },
         )
     elif num_input_tokens + body.max_tokens > model_spec.max_context_length:
-        return ORJSONResponse(
+        return JSONResponse(
             status_code=400,
             content={
                 "error": {
@@ -555,14 +555,14 @@ async def embeddings(body: EmbeddingRequest) -> EmbeddingResponse:
 
 
 @app.post("/v1/images/generations")
-async def image_generations(request: Request) -> ORJSONResponse:
+async def image_generations(request: Request) -> JSONResponse:
     body = await request.json()
     prompt = body.get("prompt", "") if isinstance(body, dict) else ""
     size = body.get("size", None) if isinstance(body, dict) else None
     image_bytes, output_format = _generate_image_bytes(prompt, size)
     b64_json = base64.b64encode(image_bytes).decode("ascii")
     input_tokens = max(1, len(prompt.split())) if isinstance(prompt, str) else 1
-    return ORJSONResponse(
+    return JSONResponse(
         status_code=200,
         content={
             "created": int(time()),
@@ -580,7 +580,7 @@ async def image_generations(request: Request) -> ORJSONResponse:
 
 
 @app.post("/v1/images/edits")
-async def image_edits(request: Request) -> ORJSONResponse:
+async def image_edits(request: Request) -> JSONResponse:
     form = await request.form()
     prompt = form.get("prompt", "")
     size = form.get("size", None)
@@ -591,7 +591,7 @@ async def image_edits(request: Request) -> ORJSONResponse:
     image_bytes, output_format = _generate_image_bytes(prompt, size)
     b64_json = base64.b64encode(image_bytes).decode("ascii")
     input_tokens = max(1, len(prompt.split())) if isinstance(prompt, str) else 1
-    return ORJSONResponse(
+    return JSONResponse(
         status_code=200,
         content={
             "created": int(time()),
@@ -609,9 +609,9 @@ async def image_edits(request: Request) -> ORJSONResponse:
 
 
 @app.get("/health", tags=["Health"])
-async def health() -> ORJSONResponse:
+async def health() -> JSONResponse:
     """Health check."""
-    return ORJSONResponse(status_code=200, content={})
+    return JSONResponse(status_code=200, content={})
 
 
 @app.middleware("http")

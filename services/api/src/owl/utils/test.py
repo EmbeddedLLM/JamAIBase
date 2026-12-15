@@ -4,6 +4,7 @@ from contextlib import contextmanager
 from datetime import datetime
 from functools import lru_cache
 from os.path import basename, join
+from time import monotonic, sleep
 from typing import Any, Generator, Self, TypeVar
 
 from loguru import logger
@@ -31,6 +32,8 @@ from jamaibase.types import (
     MultiRowAddRequest,
     MultiRowCompletionResponse,
     MultiRowRegenRequest,
+    NotificationRead,
+    NotificationType,
     OkResponse,
     OrganizationCreate,
     OrganizationRead,
@@ -265,6 +268,29 @@ def create_deployment(
             logger.error(f"Deployment cleanup failed: {repr(e)}")
 
 
+def wait_for_notification(
+    client: JamAI,
+    event: NotificationType,
+    *,
+    organization_id: str,
+    project_id: str | None = None,
+) -> Page[NotificationRead]:
+    """Return the first page that contains the event. Background tasks can finish out of order."""
+    deadline = monotonic() + 5
+    while monotonic() < deadline:
+        page = client.notifications.list_notifications()
+        for item in page.items:
+            group = item.notification_group
+            if (
+                group.event_type == event
+                and group.organization_id == organization_id
+                and group.project_id == project_id
+            ):
+                return page
+        sleep(0.1)
+    raise AssertionError(f"Missing {event} notification for {organization_id=} and {project_id=}")
+
+
 class OrgContext(BaseModel):
     superuser: UserRead
     user: UserRead
@@ -369,9 +395,9 @@ GPT_4O_MINI_CONFIG = ModelConfigCreate(
     context_length=128000,
     languages=["en"],
 )
-GPT_5_MINI_CONFIG = ModelConfigCreate(
-    id="openai/gpt-5-mini",
-    name="OpenAI GPT-5 mini",
+GPT_6_LUNA_CONFIG = ModelConfigCreate(
+    id="openai/gpt-6-luna",
+    name="OpenAI GPT-6 Luna",
     type=ModelType.LLM,
     capabilities=[
         ModelCapability.CHAT,
@@ -379,7 +405,7 @@ GPT_5_MINI_CONFIG = ModelConfigCreate(
         ModelCapability.IMAGE,
         ModelCapability.TOOL,
     ],
-    context_length=1280000,
+    context_length=1050000,
     languages=["en"],
 )
 OPENAI_O4_MINI_CONFIG = ModelConfigCreate(
@@ -481,11 +507,11 @@ GPT_4O_MINI_DEPLOYMENT = DeploymentCreate(
     routing_id=GPT_4O_MINI_CONFIG.id,
     api_base="",
 )
-GPT_5_MINI_DEPLOYMENT = DeploymentCreate(
-    model_id=GPT_5_MINI_CONFIG.id,
-    name=f"{GPT_5_MINI_CONFIG.name} Deployment",
+GPT_6_LUNA_DEPLOYMENT = DeploymentCreate(
+    model_id=GPT_6_LUNA_CONFIG.id,
+    name=f"{GPT_6_LUNA_CONFIG.name} Deployment",
     provider=CloudProvider.OPENAI,
-    routing_id=GPT_5_MINI_CONFIG.id,
+    routing_id=GPT_6_LUNA_CONFIG.id,
     api_base="",
 )
 OPENAI_O4_MINI_DEPLOYMENT = DeploymentCreate(

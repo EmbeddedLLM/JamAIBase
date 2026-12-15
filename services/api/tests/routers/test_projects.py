@@ -45,8 +45,8 @@ from owl.utils.test import (
     get_file_map,
     list_table_rows,
     setup_organizations,
-    setup_projects,
     upload_file,
+    wait_for_notification,
 )
 
 TEST_FILE_DIR = join(dirname(dirname(realpath(__file__))), "files")
@@ -339,23 +339,24 @@ def test_project_deletion_removes_from_secret_allowed_projects():
 
 
 def test_update_project_owner():
+    """Checks transfer permissions and delivery of the ownership change to both members."""
+    # Delete the project before the new owner, even if an assertion fails after transfer.
     with (
-        setup_projects() as ctx,
+        setup_organizations() as ctx,
         create_user(dict(email="ClaudiaT@up.com", name="Claudia Tiedemann")) as org_admin,
+        create_project(user_id=ctx.user.id, organization_id=ctx.org.id) as project,
     ):
         first_owner_client = JamAI(user_id=ctx.user.id)
         org_admin_client = JamAI(user_id=org_admin.id)
 
         # Should fail because project does not exist
         with pytest.raises(ResourceNotFoundError, match="is not found."):
-            first_owner_client.projects.update_owner(
-                new_owner_id="fake", project_id=ctx.projects[1].id
-            )
+            first_owner_client.projects.update_owner(new_owner_id="fake", project_id=project.id)
 
         # Should fail because new owner is not a current member of the project
         with pytest.raises(ForbiddenError, match="The new owner is not a member of this project"):
             first_owner_client.projects.update_owner(
-                new_owner_id=org_admin.id, project_id=ctx.projects[1].id
+                new_owner_id=org_admin.id, project_id=project.id
             )
 
         # Should fail because the User sending the request is not the owner.
@@ -364,7 +365,7 @@ def test_update_project_owner():
         )
         assert isinstance(membership, OrgMemberRead)
         membership = first_owner_client.projects.join_project(
-            org_admin.id, project_id=ctx.projects[1].id, role=Role.ADMIN
+            org_admin.id, project_id=project.id, role=Role.ADMIN
         )
         assert isinstance(membership, ProjectMemberRead)
 
@@ -372,31 +373,29 @@ def test_update_project_owner():
             ForbiddenError, match="Only the owner can transfer the ownership of a project."
         ):
             org_admin_client.projects.update_owner(
-                new_owner_id=org_admin.id, project_id=ctx.projects[1].id
+                new_owner_id=org_admin.id, project_id=project.id
             )
 
-        # Should return the same org since the new owner id is the same as the current one
-        first_owner_client.projects.update_owner(
-            new_owner_id=ctx.user.id, project_id=ctx.projects[1].id
-        )
+        # Transferring the project to its current owner should succeed.
+        first_owner_client.projects.update_owner(new_owner_id=ctx.user.id, project_id=project.id)
 
         # Should succeed since the new owner is now a member of the project
         new_proj = first_owner_client.projects.update_owner(
-            new_owner_id=org_admin.id, project_id=ctx.projects[1].id
+            new_owner_id=org_admin.id, project_id=project.id
         )
-        assert new_proj.model_dump(exclude=["owner", "updated_at"]) == ctx.projects[1].model_dump(
+        assert new_proj.model_dump(exclude=["owner", "updated_at"]) == project.model_dump(
             exclude=["owner", "updated_at"]
         )
-        assert new_proj.owner != ctx.projects[1].owner
-        assert new_proj.updated_at != ctx.projects[1].updated_at
+        assert new_proj.owner != project.owner
+        assert new_proj.updated_at != project.updated_at
         assert new_proj.owner == org_admin.id
 
-        # Verify PROJECT_OWNER_UPDATED notification was sent to project members
-        for uid in (ctx.user.id, org_admin.id):
-            page = JamAI(user_id=uid).notifications.list_notifications()
-            assert (
-                page.items[0].notification_group.event_type
-                == NotificationType.PROJECT_OWNER_UPDATED
+        for client in (first_owner_client, org_admin_client):
+            wait_for_notification(
+                client,
+                NotificationType.PROJECT_OWNER_UPDATED,
+                organization_id=ctx.org.id,
+                project_id=project.id,
             )
 
         # Should fail because this user is no longer the owner
@@ -404,33 +403,33 @@ def test_update_project_owner():
             ForbiddenError, match="Only the owner can transfer the ownership of a project."
         ):
             first_owner_client.projects.update_owner(
-                new_owner_id=org_admin.id, project_id=ctx.projects[1].id
+                new_owner_id=org_admin.id, project_id=project.id
             )
         # New owner will be ADMIN
         membership = org_admin_client.projects.get_member(
-            user_id=org_admin.id, project_id=ctx.projects[1].id
+            user_id=org_admin.id, project_id=project.id
         )
         assert isinstance(membership, ProjectMemberRead)
         assert membership.role == Role.ADMIN
 
         # Should fail because this is the last membership for this user and he is the current owner of the project
         with pytest.raises(ForbiddenError, match="Owner cannot leave the project."):
-            org_admin_client.projects.leave_project(org_admin.id, ctx.projects[1].id)
+            org_admin_client.projects.leave_project(org_admin.id, project.id)
 
         # Return the project to the first owner
-        org_admin_client.projects.update_owner(
-            new_owner_id=ctx.user.id, project_id=ctx.projects[1].id
-        )
+        org_admin_client.projects.update_owner(new_owner_id=ctx.user.id, project_id=project.id)
 
         # Should succeed after returning the project to the old owner.
-        org_admin_client.projects.leave_project(org_admin.id, ctx.projects[1].id)
+        org_admin_client.projects.leave_project(org_admin.id, project.id)
 
 
 @pytest.mark.cloud
 def test_update_project_member_role():
+    """Checks role update permissions and delivery of the change to the affected member."""
     with (
-        setup_projects() as ctx,
+        setup_organizations() as ctx,
         create_user(dict(email="proj-role-target@up.com", name="Role Target")) as target,
+        create_project(user_id=ctx.user.id, organization_id=ctx.org.id) as project,
     ):
         admin_client = JamAI(user_id=ctx.user.id)
         target_client = JamAI(user_id=target.id)
@@ -440,7 +439,7 @@ def test_update_project_member_role():
             target.id, organization_id=ctx.org.id, role=Role.GUEST
         )
         membership = admin_client.projects.join_project(
-            target.id, project_id=ctx.projects[1].id, role=Role.GUEST
+            target.id, project_id=project.id, role=Role.GUEST
         )
         assert isinstance(membership, ProjectMemberRead)
         assert membership.role == Role.GUEST
@@ -448,25 +447,28 @@ def test_update_project_member_role():
         # Non-admin cannot update roles
         with pytest.raises(ForbiddenError):
             target_client.projects.update_member_role(
-                user_id=target.id, project_id=ctx.projects[1].id, role=Role.MEMBER
+                user_id=target.id, project_id=project.id, role=Role.MEMBER
             )
 
         # Target not a member
         with pytest.raises(ResourceNotFoundError):
             admin_client.projects.update_member_role(
-                user_id="fake_user", project_id=ctx.projects[1].id, role=Role.MEMBER
+                user_id="fake_user", project_id=project.id, role=Role.MEMBER
             )
 
         # Admin updates role
         updated = admin_client.projects.update_member_role(
-            user_id=target.id, project_id=ctx.projects[1].id, role=Role.MEMBER
+            user_id=target.id, project_id=project.id, role=Role.MEMBER
         )
         assert isinstance(updated, ProjectMemberRead)
         assert updated.role == Role.MEMBER
 
-        # Verify PROJECT_ROLE_UPDATED notification
-        page = target_client.notifications.list_notifications()
-        assert page.items[0].notification_group.event_type == NotificationType.PROJECT_ROLE_UPDATED
+        wait_for_notification(
+            target_client,
+            NotificationType.PROJECT_ROLE_UPDATED,
+            organization_id=ctx.org.id,
+            project_id=project.id,
+        )
 
 
 @dataclass(slots=True)

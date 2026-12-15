@@ -8,12 +8,12 @@ from typing import Any
 
 import filetype
 import numpy as np
-import orjson
 import pandas as pd
 import toml
 import yaml
 from loguru import logger
 from PIL import ExifTags, Image
+from pydantic_core import from_json, to_json
 
 from jamaibase.types.common import JSONInput, JSONOutput
 
@@ -71,32 +71,32 @@ def read_json(path: str) -> JSONOutput:
     Returns:
         data (JSONOutput): The data.
     """
-    with open(path, "r") as f:
-        return orjson.loads(f.read())
+    with open(path, "rb") as f:
+        return json_loads(f.read())
 
 
-def dump_json(data: JSONInput, path: str, **kwargs) -> str:
+def dump_json(data: JSONInput, path: str, *, indent: int | None = None) -> str:
     """Writes a JSON file.
 
     Args:
         data (JSONInput): The data.
         path (str): Path to the file.
-        **kwargs: Other keyword arguments to pass into `orjson.dumps`.
+        indent (int | None): Spaces per indentation level. The default writes compact JSON.
 
     Returns:
         path (str): Path to the file.
     """
-    with open(path, "wb") as f:
-        f.write(orjson.dumps(data, **kwargs))
+    with open(path, "w", encoding="utf-8", newline="\n") as f:
+        f.write(json_dumps(data, indent=indent))
     return path
 
 
-def json_loads(data: str) -> JSONOutput:
-    return orjson.loads(data)
+def json_loads(data: str | bytes | bytearray) -> JSONOutput:
+    return from_json(data, allow_inf_nan=False)
 
 
-def json_dumps(data: JSONInput, **kwargs) -> str:
-    return orjson.dumps(data, **kwargs).decode("utf-8")
+def json_dumps(data: JSONInput, *, indent: int | None = None) -> str:
+    return to_json(data, indent=indent, inf_nan_mode="null").decode("utf-8")
 
 
 def read_yaml(path: str) -> JSONOutput:

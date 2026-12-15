@@ -878,9 +878,14 @@ class DeploymentRouter:
             tools = [t for t in tools if t.get("type", "") not in OPENAI_HOSTED_TOOLS]
 
         # Anthropic specific
+        is_sonnet_55 = ctx.routing_id == "anthropic/claude-sonnet-5-5"
         if ctx.inference_provider == CloudProvider.ANTHROPIC:
+            # Both 5.5 models reject sampling controls, including the SDK defaults.
+            if is_sonnet_55 or ctx.routing_id == "anthropic/claude-haiku-5-5":
+                hyperparams.pop("temperature", None)
+                hyperparams.pop("top_p", None)
             # 4.x models cannot specify both `temperature` and `top_p`
-            if "-4-" in ctx.routing_id:
+            elif "-4-" in ctx.routing_id:
                 t = hyperparams.get("temperature", None)
                 p = hyperparams.get("top_p", None)
                 if t is not None and p is not None:
@@ -895,8 +900,10 @@ class DeploymentRouter:
         reasoning_summary: str = hyperparams.pop("reasoning_summary", "auto")
         if thinking_budget is not None:
             thinking_budget = max(thinking_budget, 0)
-        # Non-reasoning model does not require further processing
-        if not ctx.is_reasoning_model:
+        if is_sonnet_55:
+            # The pinned LiteLLM version drops thinking for models missing from its catalog.
+            hyperparams["allowed_openai_params"] = ["thinking"]
+        elif not ctx.is_reasoning_model:
             return
         # handle vLLM reasoning (only applicable to some models) only disable when explicitly requested
         if ctx.inference_provider in (
@@ -928,7 +935,8 @@ class DeploymentRouter:
                     hyperparams["reasoning_effort"] = "disable"
                 return
             elif ctx.inference_provider == CloudProvider.ANTHROPIC:
-                hyperparams["thinking"] = {"type": "disabled"}
+                # Sonnet 5.5 can skip up-front thinking but still thinks between tool calls.
+                hyperparams["thinking"] = {"type": "between_tools" if is_sonnet_55 else "disabled"}
                 return
             elif ctx.inference_provider == CloudProvider.OPENAI:
                 if (
@@ -936,8 +944,8 @@ class DeploymentRouter:
                     or "gpt-5.2" in ctx.routing_id
                     or "gpt-5.4" in ctx.routing_id
                     or "gpt-5.6" in ctx.routing_id
+                    or "gpt-6-luna" in ctx.routing_id
                 ):
-                    # gpt-5.1/2/4/6: Supported values are: 'none', 'low', 'medium', and 'high'.
                     hyperparams["reasoning"] = {
                         "effort": "none",
                         "summary": reasoning_summary,
@@ -978,6 +986,10 @@ class DeploymentRouter:
                     reasoning_effort = "medium"
                 else:
                     reasoning_effort = "high"
+            if is_sonnet_55:
+                hyperparams["thinking"] = {"type": "adaptive", "display": "summarized"}
+                hyperparams["output_config"] = {"effort": reasoning_effort}
+                return
             if ctx.inference_provider == CloudProvider.ELLM:
                 hyperparams["reasoning_effort"] = reasoning_effort
                 hyperparams["allowed_openai_params"] = ["reasoning_effort"]

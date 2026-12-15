@@ -5,12 +5,12 @@ from datetime import datetime, timezone
 from os.path import dirname, isdir, join
 from shutil import copy2
 
-import orjson
 from loguru import logger
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 import owl
 from jamaibase.types import GEN_CONFIG_VAR_PATTERN, ColumnSchema, LLMGenConfig
+from jamaibase.utils.io import json_dumps, json_loads
 
 
 class EnvConfig(BaseSettings):
@@ -118,7 +118,7 @@ def update_gen_table(db_path: str):
 
         for i, record in enumerate(records):
             table_id = record[0]
-            cols = orjson.loads(record[1])
+            cols = json_loads(record[1])
 
             updated_cols = []
             print(f"└─ (Table {i + 1:,d}/{len(records):,d}) Checking table: {table_id}")
@@ -147,7 +147,7 @@ def update_gen_table(db_path: str):
                 updated_cols.append(col)
 
             # Update the TableMeta record with the new cols
-            updated_cols_json = orjson.dumps(updated_cols).decode("utf-8")
+            updated_cols_json = json_dumps(updated_cols)
             cursor.execute(
                 "UPDATE TableMeta SET cols = ? WHERE id = ?",
                 (updated_cols_json, table_id),

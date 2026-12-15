@@ -4,7 +4,7 @@ from typing import Annotated
 from urllib.parse import quote
 
 from fastapi import APIRouter, Depends, Request, Response, UploadFile
-from fastapi.responses import ORJSONResponse
+from fastapi.responses import JSONResponse
 
 from owl.configs import ENV_CONFIG
 from owl.types import (
@@ -65,7 +65,7 @@ async def upload_file_options():
         "Access-Control-Allow-Headers": "Content-Type",
         "Access-Control-Allow-Methods": "POST, OPTIONS",
     }
-    return ORJSONResponse(
+    return JSONResponse(
         content={"accepted_types": list(UPLOAD_WHITE_LIST_MIME)},
         headers=headers,
     )

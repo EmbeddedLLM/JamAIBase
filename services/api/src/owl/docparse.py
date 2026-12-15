@@ -1,16 +1,16 @@
 import asyncio
 import base64
+import json
 import sys
 from hashlib import blake2b
 from io import BytesIO
 from os.path import splitext
 
 import httpx
-import orjson
 import pandas as pd
 import xmltodict
-from langchain.text_splitter import RecursiveCharacterTextSplitter
 from langchain_core.documents.base import Document
+from langchain_text_splitters import RecursiveCharacterTextSplitter
 from loguru import logger
 from pdf2image import convert_from_bytes, pdfinfo_from_bytes
 
@@ -38,6 +38,12 @@ from owl.utils.lm import LMEngine
 NOPRINT_TRANS_TABLE = {
     i: None for i in range(0, sys.maxunicode + 1) if not chr(i).isprintable() and chr(i) != "\n"
 }
+
+
+def _format_uploaded_json(data: bytes) -> str:
+    # A JSON number outside the float range can decode as infinity.
+    # Reject it during formatting so a document cannot silently store null in its place.
+    return json.dumps(json_loads(data), ensure_ascii=False, indent=2, allow_nan=False)
 
 
 def make_printable(s: str) -> str:
@@ -269,16 +275,14 @@ class GeneralDocLoader(BaseLoader):
                 elif ext in [".md", ".txt"]:
                     md = content.decode("utf-8")
                 elif ext in [".json"]:
-                    md = json_dumps(
-                        json_loads(content.decode("utf-8")), option=orjson.OPT_INDENT_2
-                    )
+                    md = _format_uploaded_json(content)
                 elif ext in [".jsonl"]:
                     md = pd.read_json(
                         BytesIO(content),
                         lines=True,
                     ).to_markdown()
                 elif ext in [".xml"]:
-                    md = json_dumps(xmltodict.parse(content), option=orjson.OPT_INDENT_2)
+                    md = json_dumps(xmltodict.parse(content), indent=2)
                 elif ext in [".csv", ".tsv"]:
                     md = pd.read_csv(
                         BytesIO(content),
@@ -412,35 +416,29 @@ class GeneralDocLoader(BaseLoader):
                     )
                 elif ext in [".json", ".jsonl", ".csv", ".tsv"]:
                     if ext in [".csv", ".tsv"]:
-                        json_list = pd.read_csv(
+                        records = pd.read_csv(
                             BytesIO(content),
                             sep="\t" if ext == ".tsv" else ",",
                         ).to_dict(orient="records")
+                        rows = [json_dumps(record, indent=2) for record in records]
+                    elif ext == ".jsonl":
+                        rows = [
+                            _format_uploaded_json(line)
+                            for line in content.split(b"\n")
+                            if line.strip()
+                        ]
                     else:
-                        content = content.decode("utf-8")
-                        if ext == ".jsonl":
-                            json_list = [
-                                json_loads(line)
-                                for line in content.split("\n")
-                                if line.strip() != ""
-                            ]
-                        else:
-                            json_list = [json_loads(content)]
+                        rows = [_format_uploaded_json(content)]
                     docs = [
-                        Document(
-                            page_content=json_dumps(js, option=orjson.OPT_INDENT_2),
-                            metadata={"page": 1, "row": i},
-                        )
-                        for i, js in enumerate(json_list)
+                        Document(page_content=row, metadata={"page": 1, "row": i})
+                        for i, row in enumerate(rows)
                     ]
                     chunks = format_chunks(docs, file_name)
                 elif ext in [".xml"]:
                     chunks = format_chunks(
                         [
                             Document(
-                                page_content=json_dumps(
-                                    xmltodict.parse(content), option=orjson.OPT_INDENT_2
-                                ),
+                                page_content=json_dumps(xmltodict.parse(content), indent=2),
                                 metadata={"page": 1},
                             )
                         ],

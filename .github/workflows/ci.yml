@@ -126,7 +126,6 @@ jobs:
           done
           echo "OWL_DB_INIT=0" >> .env
           echo "OWL_COMPUTE_STORAGE_PERIOD_SEC=15" >> .env
-          echo "OWL_STRIPE_WEBHOOK_SECRET_TEST=${OWL_STRIPE_WEBHOOK_SECRET_TEST}" >> .env
           echo "OWL_STRIPE_PUBLISHABLE_KEY_TEST=${OWL_STRIPE_PUBLISHABLE_KEY_TEST}" >> .env
           echo 'OWL_SERVICE_KEY=lalala' >> .env
           echo 'JAMAI_TOKEN=lalala' >> .env
@@ -143,7 +142,6 @@ jobs:
           OWL_JINA_AI_API_KEY: ${{ secrets.JINA_AI_API_KEY }}
           OWL_OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
           OWL_TOGETHER_AI_API_KEY: ${{ secrets.TOGETHER_AI_API_KEY }}
-          OWL_STRIPE_WEBHOOK_SECRET_TEST: ${{ secrets.OWL_STRIPE_WEBHOOK_SECRET_TEST }}
           OWL_STRIPE_PUBLISHABLE_KEY_TEST: ${{ secrets.OWL_STRIPE_PUBLISHABLE_KEY_TEST }}
 
       - name: Configure Docker daemon
@@ -158,8 +156,21 @@ jobs:
         timeout-minutes: 20
         if: always()
         run: |
-          docker compose -p jm -f docker/compose.ci.yml up --quiet-pull -d --wait
+          compose=(docker compose -p jm -f docker/compose.ci.yml)
+          # GHCR can throttle simultaneous pulls from the eight runners. Reuse completed pulls.
+          for attempt in 1 2 3; do
+            if output=$("${compose[@]}" pull --ignore-buildable --policy missing --quiet 2>&1); then
+              break
+            fi
+            printf '%s\n' "$output" >&2
+            if [[ "$output" != *"retry-after:"* || "$attempt" == 3 ]]; then
+              exit 1
+            fi
+            sleep "$((5 * attempt))"
+          done
+          "${compose[@]}" up --pull never -d --wait
         env:
+          COMPOSE_PARALLEL_LIMIT: 3
           COMPOSE_DOCKER_CLI_BUILD: 1
           DOCKER_BUILDKIT: 1
           COMPOSE_HTTP_TIMEOUT: 30
@@ -266,20 +277,24 @@ jobs:
         run: |
           sudo rm -rf docker_data
 
-          # Relaunch
-          echo "OWL_STRIPE_API_KEY=${OWL_STRIPE_API_KEY}" >> .env
-          docker compose -p jm -f docker/compose.ci.yml up --quiet-pull -d --wait --force-recreate
-
           # Install Stripe CLI
           curl -L https://github.com/stripe/stripe-cli/releases/download/v1.27.0/stripe_1.27.0_linux_x86_64.tar.gz --output stripe.tar.gz
           tar -xvf stripe.tar.gz
 
-          # Listen for Stripe events and forward them to local endpoint
+          # The CLI signs forwarded events with its own secret. Configure OWL before it starts.
+          webhook_secret=$(./stripe listen --print-secret)
+          [[ "$webhook_secret" == whsec_* ]]
+          echo "::add-mask::$webhook_secret"
+          echo "OWL_STRIPE_WEBHOOK_SECRET_TEST=$webhook_secret" >> .env
+          echo "OWL_STRIPE_API_KEY=${OWL_STRIPE_API_KEY}" >> .env
+          docker compose -p jm -f docker/compose.ci.yml up --pull never -d --wait --force-recreate
+
+          # The listener prints its signing secret at startup.
           nohup ./stripe listen \
-            --forward-to http://localhost:6969/api/v2/organizations/webhooks/stripe &
-            # --events customer.created,invoice.paid
+            --forward-to http://localhost:6969/api/v2/organizations/webhooks/stripe > /dev/null 2>&1 &
           # Give stripe listen a moment to establish the tunnel
           sleep 5
+          kill -0 "$!"
 
           # Run tests
           pushd services/api
@@ -414,8 +429,7 @@ jobs:
       - name: Install jamaibase & owl
         if: needs.sdk_tests.result == 'success'
         run: |
-          pushd services/api
-          uv pip install --system -e .[test]
+          uv pip install --system -e ./clients/python -e './services/api[test]'
 
       - name: Download coverage data artifacts
         uses: actions/download-artifact@v4

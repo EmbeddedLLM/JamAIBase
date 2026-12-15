@@ -148,7 +148,8 @@ def image_setup() -> ImageMetricsSetup:
             "image_input": 0.01,
             "image_output": 0.01,
         }
-        openai_model_id = f"openai/gpt-image-1.5-test-{uuid7_str()}"
+        openai_route = "openai/gpt-image-2.6-flare"
+        openai_model_id = f"{openai_route}-test-{uuid7_str()}"
         gemini_model_id = f"gemini/gemini-2.5-image-test-{uuid7_str()}"
 
         model_client = JamAI(user_id=superuser.id, token=ENV_CONFIG.service_key_plain)
@@ -209,7 +210,7 @@ def image_setup() -> ImageMetricsSetup:
                 model_id=openai_model.id,
                 name="OpenAI Image Gen Deployment",
                 provider=CloudProvider.OPENAI,
-                routing_id="openai/gpt-image-1.5",
+                routing_id=openai_route,
             )
         )
         model_client.models.create_deployment(
@@ -445,6 +446,7 @@ def real_run(real_setup: RealImageMetricsContext) -> ImageRunContext:
                 model=real_setup.openai_model_id,
                 prompt="Generate ${prompt}",
                 size="1024x1024",
+                quality="low",
             ),
         ),
         ColumnSchemaCreate(
@@ -459,7 +461,7 @@ def real_run(real_setup: RealImageMetricsContext) -> ImageRunContext:
     ]
 
     with create_table(client, TableType.ACTION, cols=cols) as table:
-        add_table_rows(
+        response = add_table_rows(
             client,
             TableType.ACTION,
             table.id,
@@ -467,6 +469,10 @@ def real_run(real_setup: RealImageMetricsContext) -> ImageRunContext:
             stream=False,
             check_usage=False,
         )
+        # A failed generation produces an error cell and no usage for the meters to report.
+        for column in ("image_openai", "image_gemini"):
+            content = response.rows[0].columns[column].content
+            assert content.startswith(("file://", "s3://")), f"{column} did not return an image"
     end_dt = start_dt + timedelta(minutes=1)
 
     return ImageRunContext(
@@ -604,6 +610,7 @@ def test_image_billing_metrics_mock(
 def test_image_usage_metrics_real(
     real_setup: RealImageMetricsContext, real_run: ImageRunContext, data_source: str
 ):
+    """Checks that both live image providers report usage in each metrics backend."""
     client = JamAI(user_id=real_setup.user_id, project_id=real_setup.project_id)
     for model_id in (real_setup.openai_model_id, real_setup.gemini_model_id):
         response_match = False
@@ -635,6 +642,7 @@ def test_image_usage_metrics_real(
 def test_image_billing_metrics_real(
     real_setup: RealImageMetricsContext, real_run: ImageRunContext, data_source: str
 ):
+    """Checks that each live image provider incurs a charge in both metrics backends."""
     client = JamAI(user_id=real_setup.user_id, project_id=real_setup.project_id)
     for model_id in (real_setup.openai_model_id, real_setup.gemini_model_id):
         response_match = False

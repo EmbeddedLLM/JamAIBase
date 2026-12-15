@@ -3,15 +3,12 @@ FROM ghcr.io/embeddedllm/jamaibase/owl.base:latest
 # Set initial working directory
 WORKDIR /usr/src/app
 
-# Install owl requirements
+# Resolve the SDK and API together so the image uses the SDK from this checkout.
 COPY ./services/api/pyproject.toml ./api/
 COPY ./services/api/src/owl/version.py ./api/src/owl/version.py
-RUN uv venv --python 3.12 && cd api && uv pip install --no-cache-dir --upgrade -e .
-
-# Install Python client requirements
 COPY ./clients/python/pyproject.toml ./client/
 COPY ./clients/python/src/jamaibase/version.py ./client/src/jamaibase/version.py
-RUN cd client && uv pip install --no-cache-dir -e .
+RUN uv venv --python 3.12 && uv pip install --no-cache-dir -e ./client -e ./api
 
 # Copy Python client source code
 COPY ./clients/python/ ./client/
@@ -20,6 +17,10 @@ RUN cd client && uv pip install --no-cache-dir -e .
 # Copy owl source code
 COPY ./services/api/ ./api/
 RUN cd api && uv pip install --no-cache-dir -e .
+# Older LangSmith releases installed orjson transitively. Keep it out of Owl because
+# affected versions can corrupt memory when encoding untrusted data.
+# https://www.kb.cert.org/vuls/id/691395
+RUN .venv/bin/python -c "from importlib.util import find_spec; assert find_spec('orjson') is None"
 
 # Setup environment variables
 ENV OWL_OPENTELEMETRY_HOST=otel-collector

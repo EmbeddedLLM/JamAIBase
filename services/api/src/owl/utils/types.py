@@ -1,9 +1,9 @@
 import base64
 
-import orjson
 from sqlalchemy import TypeDecorator
 from sqlmodel import JSON
 
+from jamaibase.utils.io import json_dumps, json_loads
 from jamaibase.utils.types import (  # noqa: F401
     CLI,
     get_enum_validator,
@@ -17,7 +17,7 @@ class RqliteJSON(TypeDecorator):
     def process_bind_param(self, value, dialect):
         if value is not None:
             # Encode JSON data as Base64 before storing it
-            return base64.b64encode(orjson.dumps(value)).decode("utf-8")
+            return base64.b64encode(json_dumps(value).encode("utf-8")).decode("utf-8")
         return value
 
     def process_result_value(self, value, dialect):
@@ -32,7 +32,7 @@ class RqliteJSON(TypeDecorator):
             if isinstance(value, bytes):
                 value = value.decode("utf-8")
             # Decode Base64 data back to JSON
-            return orjson.loads(base64.b64decode(value.encode("utf-8")))
+            return json_loads(base64.b64decode(value.encode("utf-8")))
         return value
 
 

@@ -534,6 +534,48 @@ async def test_get_deployment_should_preserve_byok_transient_error_over_system_q
             pytest.fail("quota check should fail before yielding")
 
 
+@pytest.mark.parametrize(
+    ("routing_id", "params", "expected"),
+    [
+        ("anthropic/claude-haiku-5-5", {}, {}),
+        ("anthropic/claude-sonnet-4-6", {}, {"temperature": 0.0}),
+        (
+            "anthropic/claude-sonnet-5-5",
+            {},
+            {"allowed_openai_params": ["thinking"], "thinking": {"type": "between_tools"}},
+        ),
+        (
+            "anthropic/claude-sonnet-5-5",
+            {"reasoning_effort": "disable"},
+            {"allowed_openai_params": ["thinking"], "thinking": {"type": "between_tools"}},
+        ),
+        (
+            "anthropic/claude-sonnet-5-5",
+            {"reasoning_effort": "medium"},
+            {
+                "allowed_openai_params": ["thinking"],
+                "thinking": {"type": "adaptive", "display": "summarized"},
+                "output_config": {"effort": "medium"},
+            },
+        ),
+    ],
+)
+def test_anthropic_parameters(routing_id: str, params: dict, expected: dict) -> None:
+    """Checks sampling and thinking controls when LiteLLM lacks model metadata."""
+    ctx = DeploymentContext(
+        deployment=SimpleNamespace(provider=CloudProvider.ANTHROPIC),
+        api_key="dummy",
+        routing_id=routing_id,
+        inference_provider=CloudProvider.ANTHROPIC,
+        is_reasoning_model=False,
+    )
+    hyperparams = {"temperature": 0.0, "top_p": 0.6, "max_tokens": 2200, **params}
+
+    _make_router()._prepare_hyperparams(ctx, hyperparams)
+
+    assert hyperparams == {"max_tokens": 2200, **expected}
+
+
 def test_ellm_default_disables_reasoning() -> None:
     router = _make_router()
     ctx = _make_ellm_context()
@@ -602,6 +644,17 @@ def test_openai_reasoning_token_param_follows_hosting_provider(
     assert hyperparams[token_key] == 100
     assert absent_key not in hyperparams
     assert "max_tokens" not in hyperparams
+
+
+@pytest.mark.parametrize("effort", [None, "disable"])
+def test_gpt_6_luna_skips_reasoning_by_default_and_when_disabled(effort: str | None) -> None:
+    """Ensures Luna uses no reasoning for default and explicitly disabled requests."""
+    ctx = _make_openai_context(routing_id="openai/gpt-6-luna")
+    hyperparams = {"reasoning_effort": effort}
+
+    _make_router()._prepare_hyperparams(ctx, hyperparams)
+
+    assert hyperparams["reasoning"] == {"effort": "none", "summary": "auto"}
 
 
 def test_gpt_5_6_bedrock_default_reasoning_uses_none_not_minimal() -> None:

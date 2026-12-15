@@ -16,7 +16,6 @@ The user's job as a senior software engineer is dependent on you implementing cl
 ├── docs/              # Project documentation
 ├── examples/          # Example integrations
 ├── k8s/               # Kubernetes deployment configuration
-├── libs/polylm/       # Language-model integration library
 ├── scripts/           # Development and maintenance scripts
 └── services/
     ├── api/           # FastAPI/SQLModel backend and tests

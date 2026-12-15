@@ -27,7 +27,6 @@ import asyncpg
 import bm25s
 import nltk
 import numpy as np
-import orjson
 import pandas as pd
 import pyarrow as pa
 import pyarrow.parquet as pq
@@ -501,8 +500,8 @@ class DBengine:
         await register_vector(conn)
         await conn.set_type_codec(
             "jsonb",
-            encoder=lambda obj: orjson.dumps(obj).decode("utf-8"),
-            decoder=orjson.loads,
+            encoder=json_dumps,
+            decoder=json_loads,
             schema="pg_catalog",
         )
 

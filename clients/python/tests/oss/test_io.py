@@ -1,3 +1,4 @@
+from datetime import datetime, timezone
 from os.path import dirname, join, realpath
 from tempfile import TemporaryDirectory
 
@@ -27,10 +28,36 @@ def test_yaml_validation():
 
 @pytest.mark.parametrize("data", TEST_DATA)
 def test_json(data):
+    """Ensures in-memory and file JSON codecs round-trip native values."""
     assert isinstance(data, dict)
     assert io.json_loads(io.json_dumps(data)) == data
     with TemporaryDirectory(dir=CURR_DIR) as staging_dir:
         assert io.read_json(io.dump_json(data, join(staging_dir, "test.json"))) == data
+
+
+@pytest.mark.parametrize("data", [b'{"n":NaN}', b'{"n":-Infinity}', rb'"\ud800"', b'"\xff"'])
+def test_json_rejects_invalid_input(data, tmp_path):
+    """Ensures uploaded JSON and SDK files reject invalid JSON numbers and Unicode."""
+    with pytest.raises(ValueError):
+        io.json_loads(data)
+    path = tmp_path / "invalid.json"
+    path.write_bytes(data)
+    with pytest.raises(ValueError):
+        io.read_json(path)
+
+
+def test_json_storage_formats(tmp_path):
+    """Ensures existing timestamps remain readable and exported JSON uses UTF-8 and null."""
+    timestamp = datetime(2026, 1, 2, tzinfo=timezone.utc)
+    old = io.json_loads(b'{"created_at":"2026-01-02T00:00:00+00:00"}')
+    encoded = io.json_loads(io.json_dumps({"created_at": timestamp}))
+    assert datetime.fromisoformat(old["created_at"]) == datetime.fromisoformat(
+        encoded["created_at"]
+    )
+
+    path = tmp_path / "output.json"
+    io.dump_json({"雨": float("nan")}, path, indent=2)
+    assert path.read_bytes() == '{\n  "雨": null\n}'.encode("utf-8")
 
 
 def test_csv_to_df():

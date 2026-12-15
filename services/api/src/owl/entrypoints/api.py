@@ -5,7 +5,7 @@ from time import perf_counter
 
 from fastapi import BackgroundTasks, FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import ORJSONResponse
+from fastapi.responses import JSONResponse
 from gunicorn.app.base import BaseApplication
 from loguru import logger
 from opentelemetry.instrumentation.fastapi import FastAPIInstrumentor
@@ -102,7 +102,6 @@ async def lifespan(app: FastAPI):
 app = FastAPI(
     title="JamAI Base API",
     logger=logger,
-    default_response_class=ORJSONResponse,  # Should be faster
     openapi_url="/api/public/openapi.json",
     docs_url="/api/public/docs",
     redoc_url="/api/public/redoc",
@@ -288,9 +287,9 @@ async def log_request(request: Request, call_next):
 
 
 @app.get("/api/health", tags=["Health"])
-async def health() -> ORJSONResponse:
+async def health() -> JSONResponse:
     """Health check."""
-    return ORJSONResponse(
+    return JSONResponse(
         status_code=200,
         content={"is_oss": ENV_CONFIG.is_oss},
     )

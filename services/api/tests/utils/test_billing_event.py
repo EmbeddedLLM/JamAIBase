@@ -53,8 +53,8 @@ from owl.utils.test import (
     ELLM_DESCRIBE_DEPLOYMENT,
     ELLM_EMBEDDING_CONFIG,
     ELLM_EMBEDDING_DEPLOYMENT,
-    GPT_41_NANO_CONFIG,
-    GPT_41_NANO_DEPLOYMENT,
+    GPT_41_MINI_CONFIG,
+    GPT_41_MINI_DEPLOYMENT,
     STREAM_PARAMS,
     TEXT_EMBEDDING_3_SMALL_CONFIG,
     TEXT_EMBEDDING_3_SMALL_DEPLOYMENT,
@@ -103,7 +103,7 @@ def setup():
             with (
                 # --- Chat Models ---
                 create_model_config(ELLM_DESCRIBE_CONFIG) as ellm_chat_model,
-                create_model_config(GPT_41_NANO_CONFIG) as chat_model,
+                create_model_config(GPT_41_MINI_CONFIG) as chat_model,
                 # --- Embedding Models ---
                 create_model_config(ELLM_EMBEDDING_CONFIG) as ellm_embed_model,
                 create_model_config(TEXT_EMBEDDING_3_SMALL_CONFIG) as embed_model,
@@ -133,7 +133,7 @@ def setup():
                 ) as ellm_image_gen_model,
                 # --- Deployments ---
                 create_deployment(ELLM_DESCRIBE_DEPLOYMENT),
-                create_deployment(GPT_41_NANO_DEPLOYMENT),
+                create_deployment(GPT_41_MINI_DEPLOYMENT),
                 create_deployment(ELLM_EMBEDDING_DEPLOYMENT),
                 create_deployment(TEXT_EMBEDDING_3_SMALL_DEPLOYMENT),
                 create_deployment(

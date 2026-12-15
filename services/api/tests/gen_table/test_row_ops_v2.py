@@ -50,8 +50,8 @@ from owl.utils.exceptions import BadInputError, ResourceNotFoundError
 from owl.utils.test import (
     ELLM_DESCRIBE_CONFIG,
     ELLM_DESCRIBE_DEPLOYMENT,
-    GPT_5_MINI_CONFIG,
-    GPT_5_MINI_DEPLOYMENT,
+    GPT_6_LUNA_CONFIG,
+    GPT_6_LUNA_DEPLOYMENT,
     GPT_41_MINI_CONFIG,
     GPT_41_MINI_DEPLOYMENT,
     STREAM_PARAMS,
@@ -133,7 +133,7 @@ def setup():
         assert superorg.id == "0"
         admin_client = JamAI(user_id=superuser.id, token=ENV_CONFIG.service_key_plain)
         gpt_llm_config = admin_client.models.create_model_config(GPT_41_MINI_CONFIG)
-        gpt_llm_reasoning_config = admin_client.models.create_model_config(GPT_5_MINI_CONFIG)
+        gpt_llm_reasoning_config = admin_client.models.create_model_config(GPT_6_LUNA_CONFIG)
         desc_llm_config = admin_client.models.create_model_config(ELLM_DESCRIBE_CONFIG)
         lorem_llm_config = admin_client.models.create_model_config(
             ModelConfigCreate(
@@ -193,7 +193,7 @@ def setup():
         rerank_config = admin_client.models.create_model_config(RERANK_ENGLISH_v3_SMALL_CONFIG)
 
         admin_client.models.create_deployment(GPT_41_MINI_DEPLOYMENT)
-        admin_client.models.create_deployment(GPT_5_MINI_DEPLOYMENT)
+        admin_client.models.create_deployment(GPT_6_LUNA_DEPLOYMENT)
         admin_client.models.create_deployment(ELLM_DESCRIBE_DEPLOYMENT)
         admin_client.models.create_deployment(
             DeploymentCreate(

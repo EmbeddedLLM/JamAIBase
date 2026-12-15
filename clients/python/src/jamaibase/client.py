@@ -9,7 +9,6 @@ from urllib.parse import quote
 from warnings import warn
 
 import httpx
-import orjson
 from loguru import logger
 from pydantic import BaseModel, SecretStr
 from pydantic_settings import BaseSettings, SettingsConfigDict
@@ -312,7 +311,7 @@ class _ClientAsync:
                 reset_at=int(_headers.get("x-ratelimit-reset", 0)),
                 used=None if used is None else int(used),
                 retry_after=None if retry_after is None else int(retry_after),
-                meta=None if meta is None else orjson.loads(meta),
+                meta=None if meta is None else json_loads(meta),
             )
         elif code == 500:
             exc_class = UnexpectedError

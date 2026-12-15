@@ -42,7 +42,6 @@ The following libraries are available:
 - `matplotlib`
 - `numpy`
 - `opencv-python`
-- `orjson`
 - `pandas`
 - `Pillow`
 - `pyyaml`

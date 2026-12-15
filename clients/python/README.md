@@ -4,6 +4,10 @@
 
 The JamAI Python SDK provides a convenient way to interact with the JamAI API, allowing you to leverage various AI capabilities in your Python applications.
 
+## JSON helpers in 1.1
+
+The `jamaibase.utils.io` helpers read UTF-8 JSON. `json_dumps` returns text and `dump_json` writes UTF-8 files. Both use compact output by default and accept `indent=2` for readable output. Update callers that pass serializer-specific `option` flags to use this keyword. UTC timestamps are written with `Z`. Previously written timestamps with `+00:00` remain valid.
+
 ## Getting Started
 
 The recommended way of using JamAI Base is via Cloud 🚀. Did we mention that you can get free LLM tokens?

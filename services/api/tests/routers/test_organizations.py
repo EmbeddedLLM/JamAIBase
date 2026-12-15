@@ -32,6 +32,7 @@ from owl.utils.test import (
     create_user,
     setup_organizations,
     setup_projects,
+    wait_for_notification,
 )
 
 
@@ -300,6 +301,7 @@ def test_delete_org_permission():
 
 
 def test_update_organization_owner():
+    """Checks transfer permissions and delivery of the ownership change to both members."""
     with (
         setup_organizations() as ctx,
         create_user(dict(email="ClaudiaT@up.com", name="Claudia Tiedemann")) as org_admin,
@@ -343,42 +345,42 @@ def test_update_organization_owner():
         new_org = first_owner_client.organizations.update_owner(
             new_owner_id=org_admin.id, organization_id=ctx.org.id
         )
-        assert new_org.model_dump(
-            exclude=["owner", "updated_at", "credit_grant"]
-        ) == ctx.org.model_dump(exclude=["owner", "updated_at", "credit_grant"])
-        assert new_org.owner != ctx.org.owner
-        assert new_org.updated_at != ctx.org.updated_at
-        assert new_org.owner == org_admin.id
+        try:
+            assert new_org.model_dump(
+                exclude=["owner", "updated_at", "credit_grant"]
+            ) == ctx.org.model_dump(exclude=["owner", "updated_at", "credit_grant"])
+            assert new_org.owner != ctx.org.owner
+            assert new_org.updated_at != ctx.org.updated_at
+            assert new_org.owner == org_admin.id
 
-        # Verify ORG_OWNER_UPDATED notification was sent to org members
-        for uid in (ctx.user.id, org_admin.id):
-            page = JamAI(user_id=uid).notifications.list_notifications()
-            assert (
-                page.items[0].notification_group.event_type == NotificationType.ORG_OWNER_UPDATED
+            for client in (first_owner_client, org_admin_client):
+                wait_for_notification(
+                    client, NotificationType.ORG_OWNER_UPDATED, organization_id=ctx.org.id
+                )
+
+            # Should fail because this user is no longer the owner
+            with pytest.raises(
+                ForbiddenError,
+                match="Only the owner can transfer the ownership of an organization.",
+            ):
+                first_owner_client.organizations.update_owner(
+                    new_owner_id=org_admin.id, organization_id=ctx.org.id
+                )
+            # New owner will be ADMIN
+            membership = org_admin_client.organizations.get_member(
+                user_id=org_admin.id, organization_id=ctx.org.id
             )
+            assert isinstance(membership, OrgMemberRead)
+            assert membership.role == Role.ADMIN
 
-        # Should fail because this user is no longer the owner
-        with pytest.raises(
-            ForbiddenError, match="Only the owner can transfer the ownership of an organization."
-        ):
-            first_owner_client.organizations.update_owner(
-                new_owner_id=org_admin.id, organization_id=ctx.org.id
+            # Should fail because this is the last membership for this user and he is the current owner of the organization
+            with pytest.raises(ForbiddenError, match="Owner cannot leave the organization."):
+                org_admin_client.organizations.leave_organization(org_admin.id, ctx.org.id)
+        finally:
+            # The fixture must own the organization to delete it, even if an assertion fails.
+            org_admin_client.organizations.update_owner(
+                new_owner_id=ctx.user.id, organization_id=ctx.org.id
             )
-        # New owner will be ADMIN
-        membership = org_admin_client.organizations.get_member(
-            user_id=org_admin.id, organization_id=ctx.org.id
-        )
-        assert isinstance(membership, OrgMemberRead)
-        assert membership.role == Role.ADMIN
-
-        # Should fail because this is the last membership for this user and he is the current owner of the organization
-        with pytest.raises(ForbiddenError, match="Owner cannot leave the organization."):
-            org_admin_client.organizations.leave_organization(org_admin.id, ctx.org.id)
-
-        # Return the organization to the first owner
-        org_admin_client.organizations.update_owner(
-            new_owner_id=ctx.user.id, organization_id=ctx.org.id
-        )
 
         # Should succeed after returning the organization to the old owner.
         org_admin_client.organizations.leave_organization(org_admin.id, ctx.org.id)
@@ -386,6 +388,7 @@ def test_update_organization_owner():
 
 @pytest.mark.cloud
 def test_update_org_member_role():
+    """Checks role update permissions and delivery of the change to the affected member."""
     with (
         setup_organizations() as ctx,
         create_user(dict(email="role-target@up.com", name="Role Target")) as target,
@@ -419,9 +422,9 @@ def test_update_org_member_role():
         assert isinstance(updated, OrgMemberRead)
         assert updated.role == Role.MEMBER
 
-        # Verify ORG_ROLE_UPDATED notification
-        page = target_client.notifications.list_notifications()
-        assert page.items[0].notification_group.event_type == NotificationType.ORG_ROLE_UPDATED
+        wait_for_notification(
+            target_client, NotificationType.ORG_ROLE_UPDATED, organization_id=ctx.org.id
+        )
 
 
 def test_organisation_model_catalogue():

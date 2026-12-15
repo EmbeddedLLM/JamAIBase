@@ -1,14 +1,14 @@
 from typing import Any, Mapping
 
-import orjson
 from fastapi import Request, status
 from fastapi.exceptions import RequestValidationError
-from fastapi.responses import ORJSONResponse
+from fastapi.responses import JSONResponse
 from loguru import logger
 from pydantic import BaseModel
 from sqlalchemy.exc import IntegrityError
 from starlette.exceptions import HTTPException
 
+from jamaibase.utils.io import json_dumps
 from owl.utils import mask_string
 from owl.utils.exceptions import (
     AuthorizationError,
@@ -62,7 +62,7 @@ def make_response(
     exception: Exception | None = None,
     headers: Mapping[str, str] | None = None,
     log: bool = True,
-) -> ORJSONResponse:
+) -> JSONResponse:
     """
     Create a Response object.
 
@@ -78,7 +78,7 @@ def make_response(
         log (bool, optional): Whether to log the response. Defaults to True.
 
     Returns:
-        response (ORJSONResponse): Response object.
+        response (JSONResponse): Response object.
     """
     if detail is None:
         detail = f"{message}\nException:{repr(exception)}"
@@ -93,7 +93,7 @@ def make_response(
         )
     else:
         request_headers["authorization"] = mask_string(token, include_len=False)
-    response = ORJSONResponse(
+    response = JSONResponse(
         status_code=status_code,
         content={
             "object": "error",
@@ -173,9 +173,9 @@ async def _request_validation_exc_handler(request: Request, exc: RequestValidati
             "detail": errors,
             "request_id": request.state.id,
             "exception": "",
-            **Wrapper(body=exc.body).model_dump(),
+            **Wrapper(body=exc.body).model_dump(mode="json"),
         }
-        return ORJSONResponse(
+        return JSONResponse(
             status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
             content=content,
         )
@@ -184,7 +184,7 @@ async def _request_validation_exc_handler(request: Request, exc: RequestValidati
             content = repr(exc)
         logger.exception(f"{request.state.id} - Failed to parse error data: {content}")
         message = str(exc)
-        return ORJSONResponse(
+        return JSONResponse(
             status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
             content={
                 "object": "error",
@@ -304,7 +304,7 @@ async def exception_handler(request: Request, e: Exception):
     elif isinstance(e, RateLimitExceedError):
         retry_after = "30" if e.retry_after is None else str(e.retry_after)
         used = str(e.limit) if e.used is None else str(e.used)
-        meta = "{}" if e.meta is None else orjson.dumps(e.meta).decode("utf-8")
+        meta = "{}" if e.meta is None else json_dumps(e.meta)
         return make_response(
             request=request,
             message=str(e),

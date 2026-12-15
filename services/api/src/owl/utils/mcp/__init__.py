@@ -1,7 +1,7 @@
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, FastAPI, Request
-from fastapi.responses import ORJSONResponse
+from fastapi.responses import JSONResponse
 
 from owl.types import UserAuth
 from owl.utils.auth import auth_user_service_key
@@ -23,7 +23,7 @@ def get_mcp_router(app: FastAPI) -> APIRouter:
     async def mcp_streamable(
         request: Request,
         user: Annotated[UserAuth, Depends(auth_user_service_key)],
-    ) -> ORJSONResponse:
+    ) -> JSONResponse:
         if request.method == "GET":
             return await mcp_server.get()
         return await mcp_server.post(
